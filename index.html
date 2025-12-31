@@ -1,0 +1,442 @@
+
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Web App Kiểm Tra Trắc Nghiệm - Phiên bản v3 (Tiếng Nhật)</title>
+  <style>
+    :root{
+      --bg:#f6f8fb;
+      --card:#ffffff;
+      --accent:#1a73e8;
+      --text:#202124;
+      --muted:#5f6368;
+      --furigana:#8a8f95; /* light gray for furigana */
+      --danger:#d93025;
+    }
+    html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text)}
+    .container{max-width:980px;margin:28px auto;padding:20px}
+    .card{background:var(--card);border-radius:12px;box-shadow:0 1px 2px rgba(60,64,67,.08);padding:24px}
+    h1{margin:0 0 12px;font-size:20px}
+    .sub{color:var(--muted);margin-bottom:18px}
+    label{display:block;margin-bottom:6px;font-weight:600}
+    input[type="text"], input[type="date"], input[type="file"], select{width:100%;padding:10px;border-radius:8px;border:1px solid #e6eef8;background:#fbfdff;box-sizing:border-box}
+    .row{display:flex;gap:16px}
+    .col{flex:1}
+    .btn{background:var(--accent);color:white;padding:10px 14px;border-radius:8px;border:none;cursor:pointer;font-weight:600}
+    .btn.secondary{background:transparent;color:var(--accent);border:1px solid rgba(26,115,232,.12)}
+    .small{font-size:13px;color:var(--muted)}
+    .question{border:1px solid #eef3fb;padding:14px;border-radius:10px;margin-bottom:12px;background:#fbfdff}
+    .options{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+    .option{display:flex;align-items:center;gap:10px;padding:8px;border-radius:8px;border:1px solid transparent}
+    .option input{accent-color:var(--accent)}
+    .option:hover{background:#f4f8ff;border-color:#e6eef8}
+    .footer{display:flex;justify-content:space-between;align-items:center;margin-top:18px}
+    .timer{font-weight:700;color:var(--accent)}
+    .timer.warning{color:var(--danger)}
+    .result{padding:12px;border-radius:8px;background:linear-gradient(90deg, #f7fff7, #ffffff);border:1px solid #e6f5ea;color:var(--accent);font-weight:700}
+    .admin{margin-bottom:18px}
+    .muted-block{background:#fff;border-radius:8px;padding:12px;border:1px dashed #e9f0fb;color:var(--muted);margin-top:10px}
+    footer.small{margin-top:18px;text-align:center;color:var(--muted);font-size:13px}
+    @media(max-width:720px){.row{flex-direction:column}}
+
+    /* Fixed timer */
+    .fixed-timer {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 9999;
+      background: white;
+      border-radius: 10px;
+      box-shadow: 0 6px 18px rgba(32,33,36,0.12);
+      padding: 12px 16px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      min-width: 160px;
+    }
+    .fixed-timer .label{font-size:12px;color:var(--muted)}
+    .fixed-timer .time{font-size:18px;font-weight:800;color:var(--accent)}
+    .fixed-timer .time.warning{color:var(--danger)}
+
+    /* Modal (popup) */
+    .modal-backdrop{
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.35);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      z-index: 10000;
+    }
+    .modal{
+      background: white;
+      border-radius: 12px;
+      padding: 22px;
+      width: 520px;
+      max-width: 94%;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+      text-align:center;
+    }
+    .modal h2{margin:0 0 8px}
+    .modal p{color:var(--muted);margin-bottom:18px}
+    .modal .score{font-size:28px;font-weight:800;color:var(--accent);margin-bottom:12px}
+    .modal .actions{display:flex;gap:10px;justify-content:center}
+    .badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#f1f8ff;color:var(--accent);font-weight:700}
+
+    /* Furigana / ruby styling */
+    ruby { ruby-position: over; line-height: 1.6; }
+    ruby rt { font-size: 0.55em; color: var(--furigana); }
+    .japanese { font-size:18px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card" id="root"></div>
+    <footer class="small">Quiz WebApp v3 — Hỗ trợ Furigana (Ruby) cho tiếng Nhật. Mở <strong>index.html</strong> trong trình duyệt để chạy.</footer>
+  </div>
+
+  <!-- Fixed timer element (will be updated by React) -->
+  <div id="fixed-timer-root"></div>
+
+  <!-- React + ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@17/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@17/umd/react-dom.development.js"></script>
+  <!-- Babel for in-browser JSX transform -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- SheetJS (xlsx) for reading Excel files in browser -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    function formatTime(sec){
+      const m = Math.floor(sec/60).toString().padStart(2,'0');
+      const s = Math.floor(sec%60).toString().padStart(2,'0');
+      return `${m}:${s}`;
+    }
+
+    function FixedTimer({timeLeft}) {
+      const warning = timeLeft <= 300 && timeLeft > 0;
+      return (
+        <div className="fixed-timer" role="timer" aria-live="polite" aria-label="Thời gian còn lại">
+          <div>
+            <div className="label">Thời gian còn lại</div>
+            <div className={"time " + (warning ? 'warning' : '')}>{formatTime(timeLeft)}</div>
+          </div>
+          <div style={{marginLeft:'auto', textAlign:'right'}}>
+            <div className="label">Trạng thái</div>
+            <div className="badge">{timeLeft > 0 ? 'Đang thi' : 'Đã hết giờ'}</div>
+          </div>
+        </div>
+      );
+    }
+
+    function Modal({visible, onClose, score, answered, total, name, dob, downloadCsv}) {
+      if(!visible) return null;
+      return (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal">
+            <h2>✅ Hoàn thành bài kiểm tra</h2>
+            <p>Học viên: <strong>{name}</strong> — Sinh ngày: <strong>{dob}</strong></p>
+            <div className="score">Tổng điểm: {score}</div>
+            <div style={{marginBottom:8,color:'var(--muted)'}}>Số câu đã làm: {answered} / {total}</div>
+            <div className="actions">
+              <button className="btn" onClick={()=>{ downloadCsv(); }}>Tải kết quả (CSV)</button>
+              <button className="btn secondary" onClick={onClose}>Đóng</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function sanitizeHtml(html){
+      if(!html) return '';
+      html = html.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '');
+      html = html.replace(/on\w+\s*=\s*"[^"]*"/gi, '');
+      html = html.replace(/on\w+\s*=\s*'[^']*'/gi, '');
+      html = html.replace(/javascript:/gi, '');
+      return html;
+    }
+
+    function App(){
+      const [questions, setQuestions] = useState([]);
+      const [name, setName] = useState('');
+      const [dob, setDob] = useState('');
+      const [started, setStarted] = useState(false);
+      const [timeLeft, setTimeLeft] = useState(3600); // default 3600 seconds
+      const timerRef = useRef(null);
+      const [submitted, setSubmitted] = useState(false);
+      const [answers, setAnswers] = useState({});
+      const [score, setScore] = useState(0);
+      const [loadingFile, setLoadingFile] = useState(false);
+      const [message, setMessage] = useState('');
+      const [showModal, setShowModal] = useState(false);
+
+      useEffect(()=>{
+        return ()=> {
+          if (timerRef.current) clearInterval(timerRef.current);
+        }
+      },[]);
+
+      useEffect(()=>{
+        if(started && !submitted){
+          if(timerRef.current) clearInterval(timerRef.current);
+          timerRef.current = setInterval(()=>{
+            setTimeLeft(t=> {
+              if (t <= 1) {
+                clearInterval(timerRef.current);
+                autoSubmit();
+                return 0;
+              }
+              return t-1;
+            });
+          },1000);
+        }
+      },[started, submitted]);
+
+      function handleFile(e){
+        const f = e.target.files[0];
+        if(!f) return;
+        setLoadingFile(true);
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+          const data = new Uint8Array(evt.target.result);
+          const workbook = XLSX.read(data, {type:'array'});
+          const firstSheetName = workbook.SheetNames[0];
+          const sheet = workbook.Sheets[firstSheetName];
+          const raw = XLSX.utils.sheet_to_json(sheet, {defval:''});
+          const parsed = raw.map((row, idx)=>{
+            const qraw = row['Câu hỏi'] ?? row['Question'] ?? row['question'] ?? Object.values(row)[0];
+            const q = (qraw || '').toString();
+            const a = row['Phương án A'] ?? row['A'] ?? row['Option A'] ?? Object.values(row)[1] ?? '';
+            const b = row['Phương án B'] ?? row['B'] ?? row['Option B'] ?? Object.values(row)[2] ?? '';
+            const c = row['Phương án C'] ?? row['C'] ?? row['Option C'] ?? Object.values(row)[3] ?? '';
+            const d = row['Phương án D'] ?? row['D'] ?? row['Option D'] ?? Object.values(row)[4] ?? '';
+            const ans = (row['Đáp án đúng'] ?? row['Đáp án'] ?? row['Answer'] ?? row['answer'] ?? row['Correct'] ?? '') + '';
+            const pts = Number(row['Điểm'] ?? row['Point'] ?? row['Score'] ?? 1) || 1;
+            return {
+              id: idx+1,
+              question: q,
+              options: {A: (a||'').toString(), B:(b||'').toString(), C:(c||'').toString(), D:(d||'').toString()},
+              correct: (ans+'').toString().trim().toUpperCase(),
+              point: pts
+            }
+          }).filter(q=>q.question && (q.options.A || q.options.B || q.options.C || q.options.D));
+          setQuestions(parsed);
+          setLoadingFile(false);
+          setMessage('Đã tải đề thi. Số câu: ' + parsed.length);
+        };
+        reader.onerror = (err)=>{
+          console.error(err);
+          setLoadingFile(false);
+          setMessage('Lỗi khi đọc file. Hãy kiểm tra định dạng Excel.');
+        };
+        reader.readAsArrayBuffer(f);
+      }
+
+      function startExam(){
+        if(!name.trim()){ alert('Vui lòng nhập Họ tên'); return; }
+        if(!dob){ alert('Vui lòng nhập Ngày sinh'); return; }
+        if(questions.length === 0){ if(!confirm('Chưa có đề thi tải lên. Bạn muốn thử với bộ câu hỏi mẫu?')) return; loadSampleQuestions(); }
+        setStarted(true);
+        setSubmitted(false);
+        setAnswers({});
+        setScore(0);
+        setTimeLeft(3600); // reset to default 3600 seconds
+        setShowModal(false);
+      }
+
+      function loadSampleQuestions(){
+        const sample = [
+          {id:1, question:'<span class="japanese"><ruby>日本<rt>にほん</rt></ruby>の<ruby>首都<rt>しゅと</rt></ruby>はどこですか？</span>', options:{A:'東京',B:'大阪',C:'名古屋',D:'札幌'}, correct:'A', point:1},
+          {id:2, question:'<span class="japanese">この<ruby>人<rt>ひと</rt></ruby>は<ruby>何<rt>なに</rt></ruby>をしていますか？</span>', options:{A:'食べる',B:'読む',C:'書く',D:'話す'}, correct:'B', point:1},
+          {id:3, question:'<span class="japanese">彼は<ruby>今<rt>いま</rt></ruby>学校に<ruby>行<rt>い</rt></ruby>きます。</span>', options:{A:'行きます',B:'来ます',C:'帰ります',D:'住みます'}, correct:'A', point:1},
+        ];
+        setQuestions(sample);
+        setMessage('Đã tải bộ câu hỏi mẫu (3 câu) (có Furigana).');
+      }
+
+      function handleAnswer(qid, opt){
+        setAnswers(prev=>({...prev, [qid]: opt}));
+      }
+
+      function computeScore(){
+        let s = 0;
+        questions.forEach(q=>{
+          const given = (answers[q.id] || '').toString().trim().toUpperCase();
+          if(given && given === (q.correct || '').toString().trim().toUpperCase()){
+            s += Number(q.point || 0);
+          }
+        });
+        return s;
+      }
+
+      function submitExam(){
+        if(!started || submitted) return;
+        if(!confirm('Bạn có chắc chắn muốn nộp bài?')) return;
+        const s = computeScore();
+        setScore(s);
+        setSubmitted(true);
+        setStarted(false);
+        if(timerRef.current) clearInterval(timerRef.current);
+        setShowModal(true);
+      }
+
+      function autoSubmit(){
+        if(!started || submitted) return;
+        const s = computeScore();
+        setScore(s);
+        setSubmitted(true);
+        setStarted(false);
+        setMessage('Hết thời gian. Hệ thống đã tự nộp bài.');
+        setShowModal(true);
+      }
+
+      function downloadResultsCSV(){
+        const answered = Object.keys(answers).length;
+        const total = questions.length;
+        const rows = [];
+        rows.push(['Họ tên','Ngày sinh','Điểm tổng','Số câu đã làm','Tổng số câu']);
+        rows.push([name, dob, score, answered, total]);
+        rows.push([]);
+        rows.push(['Câu số','Câu hỏi (raw HTML)','Chọn đáp án','Đáp án đúng','Điểm câu','Đạt được']);
+        questions.forEach(q=>{
+          const chosen = answers[q.id] || '';
+          const earned = (chosen && chosen.toString().toUpperCase() === (q.correct||'').toString().toUpperCase()) ? q.point : 0;
+          const qtext = (q.question || '').replace(/"/g,'""');
+          rows.push([q.id, qtext, chosen, q.correct, q.point, earned]);
+        });
+        const csv = rows.map(r=>r.map(c=>`"${(c+'').replace(/"/g,'""')}"`).join(',')).join('\n');
+        const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'ketqua_detailed.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+
+      useEffect(()=>{
+        const root = document.getElementById('fixed-timer-root');
+        ReactDOM.render(<FixedTimer timeLeft={timeLeft} />, root);
+      },[timeLeft, started]);
+
+      const answeredCount = Object.keys(answers).length;
+
+      return (
+        <div>
+          <h1>Phần mềm kiểm tra trắc nghiệm (Demo) — v3 (Tiếng Nhật)</h1>
+          <div className="sub">Hỗ trợ Furigana (ruby) — phiêm âm hiển thị màu xám nhạt. Đồng hồ cố định góc phải trên. Kết quả hiển thị bằng pop-up.</div>
+
+          <div style={{display:'flex',gap:16}}>
+            <div style={{flex:1}}>
+              <div className="card admin">
+                <h3>Quản trị (Tải đề thi từ Excel)</h3>
+                <div style={{display:'flex',gap:8,alignItems:'center'}}>
+                  <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFile} />
+                  <button className="btn secondary" onClick={()=>{ /* toggle not used */ }}>Ẩn/Hiện</button>
+                </div>
+                <div className="muted-block small">
+                  <div><strong>Định dạng file:</strong> file Excel (sheet đầu tiên). Các cột nên có tiêu đề: <em>Câu hỏi, Phương án A, Phương án B, Phương án C, Phương án D, Đáp án đúng, Điểm</em>.</div>
+                  <div style={{marginTop:8}}>Trong ô <strong>Câu hỏi</strong> bạn có thể dùng thẻ HTML <code>&lt;ruby&gt;&lt;rt&gt;&lt;/rt&gt;&lt;/ruby&gt;</code> để chỉ định Furigana. Ví dụ: <code>&lt;ruby&gt;日本&lt;rt&gt;にほん&lt;/rt&gt;&lt;/ruby&gt;</code></div>
+                </div>
+                <div style={{marginTop:10}} className="small">{loadingFile ? 'Đang tải...' : message}</div>
+              </div>
+
+              <div className="card" style={{marginTop:14}}>
+                <h3>Thông tin thí sinh</h3>
+                <div className="row">
+                  <div className="col">
+                    <label>Họ tên</label>
+                    <input value={name} onChange={e=>setName(e.target.value)} placeholder="Nhập họ tên"/>
+                  </div>
+                  <div className="col">
+                    <label>Ngày sinh</label>
+                    <input type="date" value={dob} onChange={e=>setDob(e.target.value)}/>
+                  </div>
+                </div>
+                <div style={{marginTop:12,display:'flex',gap:8}}>
+                  <button className="btn" onClick={startExam}>Bắt đầu làm bài</button>
+                  <button className="btn secondary" onClick={()=>{ setQuestions([]); setAnswers({}); setStarted(false); setSubmitted(false); setScore(0); setMessage('');}}>Reset</button>
+                </div>
+                <div style={{marginTop:10}} className="small">Lưu ý: thời gian tính từ khi bấm "Bắt đầu làm bài".</div>
+              </div>
+            </div>
+
+            <div style={{width:320}}>
+              <div className="card">
+                <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                  <div>
+                    <div className="small">Thời gian</div>
+                    <div className={"timer " + (timeLeft <= 300 && timeLeft > 0 ? 'warning' : '')}>{formatTime(timeLeft)}</div>
+                  </div>
+                  <div style={{textAlign:'right'}}>
+                    <div className="small">Số câu</div>
+                    <div style={{fontWeight:700}}>{questions.length}</div>
+                  </div>
+                </div>
+                <div style={{marginTop:12}}>
+                  <div className="small">Trạng thái: {started ? 'Đang thi' : submitted ? 'Đã nộp' : 'Chưa bắt đầu'}</div>
+                </div>
+                {submitted && <div style={{marginTop:12}} className="result">Tổng điểm: {score}</div>}
+                {submitted && <div style={{marginTop:10}}><button className="btn" onClick={downloadResultsCSV}>Tải kết quả (CSV)</button></div>}
+                <div style={{marginTop:8}} className="small">Số câu đã trả lời: {answeredCount} / {questions.length}</div>
+              </div>
+            </div>
+          </div>
+
+          <div style={{marginTop:18}}>
+            <div className="card">
+              <h3>Bài thi</h3>
+              {!started && <div className="small">Bấm "Bắt đầu làm bài" để hiển thị câu hỏi và bắt đầu đếm ngược.</div>}
+              {questions.length === 0 && <div style={{marginTop:12}} className="muted-block">Chưa có đề thi. Tải file Excel ở phần Quản trị hoặc bấm "Bắt đầu làm bài" để dùng bộ câu hỏi mẫu.</div>}
+
+              {questions.map(q=>(
+                <div key={q.id} className="question" style={{opacity: started || submitted ? 1 : 0.6}}>
+                  <div style={{fontWeight:700}} dangerouslySetInnerHTML={{__html: sanitizeHtml(q.question)}} />
+                  <div className="options">
+                    {['A','B','C','D'].map(letter=>{
+                      const optText = q.options && q.options[letter] ? q.options[letter] : '';
+                      return (
+                        <label key={letter} className="option">
+                          <input type="radio"
+                                 name={'q_'+q.id}
+                                 disabled={!started && !submitted}
+                                 checked={(answers[q.id] || '') === letter}
+                                 onChange={()=>handleAnswer(q.id, letter)}
+                          />
+                          <div style={{display:'flex',flexDirection:'column'}}>
+                            <div style={{fontWeight:700}} dangerouslySetInnerHTML={{__html: sanitizeHtml(optText)}} />
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              <div className="footer">
+                <div className="small">* Bấm nộp bài khi hoàn tất. Hệ thống sẽ tự nộp khi hết giờ.</div>
+                <div>
+                  <button className="btn secondary" onClick={()=>{
+                    if(!started) { alert('Bạn chưa bắt đầu làm bài'); return; }
+                    if(submitted){ alert('Bạn đã nộp bài'); return; }
+                    submitExam();
+                  }}>Nộp bài</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <Modal visible={showModal} onClose={()=>setShowModal(false)} score={score} answered={answeredCount} total={questions.length} name={name} dob={dob} downloadCsv={downloadResultsCSV} />
+
+        </div>
+      );
+    }
+
+    ReactDOM.render(<App/>, document.getElementById('root'));
+  </script>
+</body>
+</html>
